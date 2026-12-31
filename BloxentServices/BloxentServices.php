@@ -37,7 +37,7 @@ use function Livewire\on;
 #[ExtensionMeta(
     name: 'Services',
     description: 'Pause a service, pay ahead, all bills on one day, friends in a service, and why people leave.',
-    version: '1.0.0',
+    version: '1.0.1',
     author: 'Bloxent by Zrzur',
     url: 'https://github.com/bloxent/paymenter-services',
     icon: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4IiBmaWxsPSJub25lIj48cmVjdCB4PSIxMiIgeT0iMTIiIHdpZHRoPSIxMDQiIGhlaWdodD0iMTA0IiByeD0iMjciIGZpbGw9IiM4RTg3RTAiLz48cmVjdCB4PSI0MSIgeT0iMzgiIHdpZHRoPSIxNyIgaGVpZ2h0PSI1MiIgcng9IjgiIGZpbGw9IiNGMkFCNjIiLz48cmVjdCB4PSI3MCIgeT0iMzgiIHdpZHRoPSIxNyIgaGVpZ2h0PSI1MiIgcng9IjgiIGZpbGw9IiNGMkFCNjIiLz48L3N2Zz4=',
