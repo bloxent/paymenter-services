@@ -7,7 +7,12 @@ use App\Models\Service;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Locked;
 use Paymenter\Extensions\Others\BloxentServices\Ahead;
+use Paymenter\Extensions\Others\BloxentServices\Asks;
+use Paymenter\Extensions\Others\BloxentServices\Clock;
+use Paymenter\Extensions\Others\BloxentServices\Fee;
+use Paymenter\Extensions\Others\BloxentServices\Models\Ask;
 use Paymenter\Extensions\Others\BloxentServices\Models\Seat;
+use Paymenter\Extensions\Others\BloxentServices\Owner;
 use Paymenter\Extensions\Others\BloxentServices\Pauses;
 use Paymenter\Extensions\Others\BloxentServices\Refused;
 use Paymenter\Extensions\Others\BloxentServices\Seats;
@@ -30,6 +35,9 @@ class More extends Component
 
     #[Locked]
     public string $link = '';
+
+    #[Locked]
+    public string $gift = '';
 
     public function mount(): void
     {
@@ -58,9 +66,14 @@ class More extends Component
         }
     }
 
-    public function pause(): void
+    public function pause()
     {
         $this->validate(['days' => 'required|integer|min:1|max:'.max(1, Set::$is['days'])]);
+        if (Fee::of($this->service) > 0) {
+            $invoice = $this->try('days', fn () => Fee::ask($this->service, $this->days));
+
+            return $invoice ? $this->redirect(route('invoices.show', $invoice), true) : null;
+        }
         $this->try('days', fn () => Pauses::start($this->service, $this->days)) && $this->notify(__('bxservices::t.pause_done'));
     }
 
@@ -75,6 +88,30 @@ class More extends Component
                 Pauses::end($pause);
                 $this->notify(__('bxservices::t.resume_done'));
             }
+        });
+    }
+
+    public function unpause(): void
+    {
+        $this->try('days', fn () => Fee::back($this->service));
+    }
+
+    public function give(): void
+    {
+        $this->gift = $this->try('owner', fn () => Owner::invite($this->service)) ?? '';
+    }
+
+    public function keep(): void
+    {
+        $this->gift = '';
+        $this->try('owner', fn () => Asks::back($this->service, 'owner'));
+    }
+
+    public function uncancel(): void
+    {
+        $this->try('cancel', function (): void {
+            Asks::back($this->service, 'cancel');
+            $this->notify(__('bxservices::t.return_done'));
         });
     }
 
@@ -132,6 +169,7 @@ class More extends Component
             'pause' => Pauses::of($this->service), 'pauseStops' => Pauses::stops($this->service), 'pausesLeft' => Pauses::left($this->service),
             'aheadStops' => Ahead::stops($this->service), 'most' => $most, 'offer' => $most ? Ahead::offer($this->service, min($most, max(1, $this->periods))) : null, 'early' => Ahead::open($this->service),
             'seats' => Set::$is['seats'] > 0 ? Seat::where('service_id', $this->service->id)->where(fn ($query) => $query->whereNotNull('user_id')->orWhere('dies_at', '>', now()))->orderBy('id')->get() : null, 'seatStops' => Seats::stops($this->service),
+            'fee' => Fee::of($this->service), 'payFirst' => Ask::of($this->service, 'pause'), 'wish' => Ask::of($this->service, 'cancel'), 'goes' => Ask::of($this->service, 'owner'), 'ownerStops' => Owner::stops($this->service), 'ownerTeam' => Owner::team($this->service), 'clock' => Clock::of($this->service),
             'promise' => Stay::of($this->service), 'canReturn' => Stay::canReturn($this->service),
         ])->layoutData(['title' => __('bxservices::t.more'), 'sidebar' => true]);
     }

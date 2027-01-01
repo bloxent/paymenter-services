@@ -14,6 +14,13 @@
             <div class="bx-fit"><x-button.primary wire:click="stay" wire:loading.attr="disabled">{{ __('bxservices::t.return_do') }}</x-button.primary></div>
         </section>
     @endif
+    @if ($clock) <section class="bx-box">@include('bxservices::clock')</section> @endif
+    @if ($wish)
+        <section class="bx-box bx-row is-apart">
+            <div class="bx-stack is-close"><p class="bx-state is-wait">{{ __('bxservices::t.wish_cancel') }}</p><p class="bx-quiet">{{ __('bxservices::t.wish_cancel_about', ['day' => $day($wish->dies_at)]) }}</p>@error('cancel') <p role="alert" class="bx-state is-bad">{{ $message }}</p> @enderror</div>
+            <div class="bx-fit"><x-button.primary wire:click="uncancel" wire:loading.attr="disabled">{{ __('bxservices::t.return_do') }}</x-button.primary></div>
+        </section>
+    @endif
     @if ($promise) <p class="bx-state is-good">{{ __('bxservices::t.promise', ['percent' => $promise->percent, 'bills' => $promise->bills_left]) }}</p> @endif
     <div class="bx-grid" style="--bx-min: 24rem; align-items: start">
         @if ($pause || $pauseStops !== 'off')
@@ -21,14 +28,20 @@
                 <div class="bx-stack is-close"><h2 class="bx-head">{{ __('bxservices::t.pause') }}</h2><p class="bx-quiet">{{ __('bxservices::t.pause_about') }}</p></div>
                 @if ($pause)
                     <p class="bx-state is-wait">{{ __('bxservices::t.pause_until', ['day' => $day($pause->until)]) }}</p>
-                    <dl class="bx-facts"><div><dt>{{ __('bxservices::t.days_left') }}</dt><dd>{{ $pause->days_left }}</dd></div><div><dt>{{ __('bxservices::t.would_end') }}</dt><dd>{{ $day(\Paymenter\Extensions\Others\BloxentServices\Pauses::wouldEnd($pause)) }}</dd></div></dl>
+                    <dl class="bx-facts"><div><dt>{{ __('bxservices::t.days_left') }}</dt><dd>{{ \Paymenter\Extensions\Others\BloxentServices\Pauses::rest($pause) }}</dd></div><div><dt>{{ __('bxservices::t.would_end') }}</dt><dd>{{ $day(\Paymenter\Extensions\Others\BloxentServices\Pauses::wouldEnd($pause)) }}</dd></div></dl>
                     @if ($pause->is_locked) <p class="bx-quiet">{{ __('bxservices::t.pause_locked') }}</p> @else <div class="bx-fit"><x-button.primary wire:click="resume" wire:loading.attr="disabled">{{ __('bxservices::t.resume') }}</x-button.primary></div> @endif
+                @elseif ($payFirst?->invoice?->status === 'pending')
+                    <p class="bx-state is-wait">{{ __('bxservices::t.fee_open', ['days' => $payFirst->what['days']]) }}</p>
+                    @error('days') <p role="alert" class="bx-state is-bad">{{ $message }}</p> @enderror
+                    <div class="bx-row"><a href="{{ route('invoices.show', $payFirst->invoice) }}" wire:navigate class="bx-fit"><x-button.primary>{{ __('invoices.pay_now') }}</x-button.primary></a><button type="button" class="bx-link" wire:click="unpause">{{ __('bxservices::t.take_back') }}</button></div>
                 @elseif ($pauseStops) <p class="bx-state">{{ __("bxservices::t.$pauseStops") }}</p>
                 @else
                     <form wire:submit="pause" class="bx-stack">
                         <x-form.input type="number" name="days" :label="__('bxservices::t.pause_days_field')" wire:model.live.debounce.400ms="days" min="1" :max="\Paymenter\Extensions\Others\BloxentServices\Set::$is['days']" />
                         <p class="bx-quiet">{{ __('bxservices::t.pause_left', ['count' => $pausesLeft, 'days' => \Paymenter\Extensions\Others\BloxentServices\Set::$is['days']]) }}</p>
-                        <div class="bx-fit"><x-button.primary type="submit" wire:loading.attr="disabled" wire:confirm="{{ __('bxservices::t.pause_sure') }}">{{ __('bxservices::t.pause_do') }}</x-button.primary></div>
+                        @if ($fee > 0) <dl class="bx-facts"><div><dt>{{ __('bxservices::t.costs_once') }}</dt><dd><bdi>{{ $money($fee) }}</bdi></dd></div></dl> @endif
+                        @if (\Paymenter\Extensions\Others\BloxentServices\Set::$is['share'] > 0) <p>{{ __('bxservices::t.share_about', ['days' => \Paymenter\Extensions\Others\BloxentServices\Pauses::uses((int) $days)]) }}</p> @endif
+                        <div class="bx-fit"><x-button.primary type="submit" wire:loading.attr="disabled" wire:confirm="{{ __($fee > 0 ? 'bxservices::t.fee_sure' : 'bxservices::t.pause_sure') }}">{{ __($fee > 0 ? 'bxservices::t.fee_do' : 'bxservices::t.pause_do') }}</x-button.primary></div>
                     </form>
                 @endif
             </section>
@@ -80,6 +93,27 @@
                         <div class="bx-row">@foreach (['use', 'pay'] as $right) <label class="bx-row" style="gap: .5rem"><input type="checkbox" value="{{ $right }}" wire:model="rights"> {{ __("bxservices::t.right_$right") }}</label> @endforeach</div>
                         <div class="bx-fit"><x-button.primary type="submit" wire:loading.attr="disabled">{{ __('bxservices::t.seat_do') }}</x-button.primary></div>
                     </form>
+                @endif
+            </section>
+        @endif
+        @if ($goes || $ownerStops !== 'off')
+            <section class="bx-box bx-stack">
+                <div class="bx-stack is-close"><h2 class="bx-head">{{ __('bxservices::t.owner') }}</h2><p class="bx-quiet">{{ __('bxservices::t.owner_about') }}</p></div>
+                @error('owner') <p role="alert" class="bx-state is-bad">{{ $message }}</p> @enderror
+                @if ($gift)
+                    <div class="bx-in bx-stack is-close" x-data="{ done: false }">
+                        <p>{{ __('bxservices::t.owner_link') }}</p>
+                        <p dir="ltr" style="overflow-wrap: anywhere; user-select: all">{{ $gift }}</p>
+                        <button type="button" class="bx-link" @click="navigator.clipboard?.writeText(@js($gift)).then(() => done = true)" x-text="done ? @js(__('bxservices::t.copied')) : @js(__('bxservices::t.copy'))">{{ __('bxservices::t.copy') }}</button>
+                    </div>
+                @endif
+                @if ($goes)
+                    <p class="bx-state is-wait">{{ $goes->state === 'waits' ? __('bxservices::t.owner_waits') : __('bxservices::t.owner_open', ['day' => $day($goes->dies_at)]) }}</p>
+                    <div class="bx-fit"><button type="button" class="bx-link" wire:click="keep">{{ __('bxservices::t.take_back') }}</button></div>
+                @elseif ($ownerStops) <p class="bx-state">{{ __("bxservices::t.$ownerStops") }}</p>
+                @else
+                    @if ($ownerTeam) <p class="bx-quiet">{{ __('bxservices::t.owner_team') }}</p> @endif
+                    <div class="bx-fit"><x-button.primary wire:click="give" wire:confirm="{{ __('bxservices::t.owner_sure') }}" wire:loading.attr="disabled">{{ __('bxservices::t.owner_do') }}</x-button.primary></div>
                 @endif
             </section>
         @endif

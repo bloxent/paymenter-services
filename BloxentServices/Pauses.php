@@ -34,21 +34,48 @@ class Pauses
         };
     }
 
-    public static function start(Service $service, int $days): Pause
+    /** Paid days that so many days of rest use up. */
+    public static function uses(int $days, ?int $share = null): int
+    {
+        return (int) floor($days * ($share ?? Set::$is['share']) / 100);
+    }
+
+    private static function ahead(Service $service): int
+    {
+        return (int) round(now()->startOfDay()->diffInDays($service->expires_at->copy()->startOfDay()));
+    }
+
+    /** Whether it can rest for so long now. */
+    public static function check(Service $service, int $days): void
     {
         if ($days < 1 || $days > Set::$is['days']) {
             throw new Refused('pause_days');
         }
+        if ($why = self::stops($service)) {
+            throw new Refused($why);
+        }
+        if (($uses = self::uses($days)) > 0 && self::ahead($service) <= $uses) {
+            throw new Refused('pause_short');
+        }
+    }
 
+    /** The paid days that are still there when it goes on today. Never more used than was said at the start. */
+    public static function rest(Pause $pause): int
+    {
+        $until = $pause->until->isPast() ? $pause->until : now();
+
+        return max(0, $pause->days_left - self::uses((int) floor($pause->created_at->diffInDays($until)), $pause->share));
+    }
+
+    public static function start(Service $service, int $days): Pause
+    {
         return self::write(function () use ($service, $days): Pause {
             $service = Service::whereKey($service->id)->lockForUpdate()->firstOrFail();
-            if ($why = self::stops($service)) {
-                throw new Refused($why);
-            }
-            $left = (int) round(now()->startOfDay()->diffInDays($service->expires_at->copy()->startOfDay()));
+            self::check($service, $days);
+            $left = self::ahead($service);
             $until = now()->addDays($days);
             $held = $until->copy()->startOfDay()->addDays($left);
-            $pause = Pause::create(['service_id' => $service->id, 'days_left' => $left, 'until' => $until, 'held_to' => $held]);
+            $pause = Pause::create(['service_id' => $service->id, 'days_left' => $left, 'share' => Set::$is['share'], 'until' => $until, 'held_to' => $held]);
             // The day lies far enough away that Paymenter neither writes a bill nor deletes the server in the meantime.
             $service->update(['status' => Service::STATUS_SUSPENDED, 'expires_at' => $held]);
             self::server($service, false);
@@ -68,7 +95,7 @@ class Pauses
             }
             $pause->update(['ended_at' => now()]);
             if ($service?->status === Service::STATUS_SUSPENDED) {
-                $service->update(['status' => Service::STATUS_ACTIVE, 'expires_at' => now()->startOfDay()->addDays($pause->days_left)]);
+                $service->update(['status' => Service::STATUS_ACTIVE, 'expires_at' => now()->startOfDay()->addDays(self::rest($pause))]);
                 self::server($service, true);
             }
         });
@@ -88,9 +115,9 @@ class Pauses
             $today = now()->startOfDay();
             $renewed = $service->plan?->type === 'recurring' ? $today->copy()->{'add'.ucfirst($service->plan->billing_unit).'s'}($service->plan->billing_period) : null;
             if ($service->expires_at->isSameDay($pause->held_to)) {
-                $service->update(['expires_at' => $today->copy()->addDays($pause->days_left)]);
+                $service->update(['expires_at' => $today->copy()->addDays(self::rest($pause))]);
             } elseif ($renewed && $service->expires_at->isSameDay($renewed)) {
-                $service->update(['expires_at' => $renewed->addDays($pause->days_left)]);
+                $service->update(['expires_at' => $renewed->addDays(self::rest($pause))]);
             }
         });
     }
@@ -113,7 +140,7 @@ class Pauses
     /** The day a service would end if it went on now. */
     public static function wouldEnd(Pause $pause): Carbon
     {
-        return now()->startOfDay()->addDays($pause->days_left);
+        return now()->startOfDay()->addDays(self::rest($pause));
     }
 
     private static function server(Service $service, bool $on): void

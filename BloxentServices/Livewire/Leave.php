@@ -3,8 +3,11 @@
 namespace Paymenter\Extensions\Others\BloxentServices\Livewire;
 
 use App\Livewire\Services\Cancel;
+use Paymenter\Extensions\Others\BloxentServices\Asks;
+use Paymenter\Extensions\Others\BloxentServices\Models\Ask;
 use Paymenter\Extensions\Others\BloxentServices\Models\Reason;
 use Paymenter\Extensions\Others\BloxentServices\Refused;
+use Paymenter\Extensions\Others\BloxentServices\Set;
 use Paymenter\Extensions\Others\BloxentServices\Stay;
 
 /** Paymenter's box for cancelling, with reasons to choose from and what the shop offers for them. Cancelling itself stays Paymenter's. */
@@ -22,6 +25,11 @@ class Leave extends Cancel
     public function cancelService()
     {
         $this->authorize('view', $this->service);
+        if (! Set::$is['leaving']) {
+            $this->validate(['reason' => 'required|string|max:200', 'type' => 'required|in:end_of_period,immediate']);
+
+            return Asks::needed($this->type) ? $this->wish() : parent::cancelService();
+        }
         $this->validate(['why' => 'required|integer', 'said' => 'nullable|string|max:200', 'type' => 'required|in:end_of_period,immediate'], attributes: ['why' => __('bxservices::t.why')]);
         if (! ($reason = $this->chosen())) {
             $this->addError('why', __('validation.required', ['attribute' => __('bxservices::t.why')]));
@@ -29,11 +37,30 @@ class Leave extends Cancel
             return;
         }
         $this->reason = mb_substr($reason->said().($this->said !== '' ? ': '.$this->said : ''), 0, 255);
+        if (Asks::needed($this->service->expires_at ? $this->type : 'immediate')) {
+            return $this->wish($reason);
+        }
         $before = $this->service->cancellation()->exists();
         parent::cancelService();
         if (! $before && $this->service->cancellation()->exists()) {
             Stay::note($this->service, $reason, 'left', $this->said);
         }
+    }
+
+    /** The team looks at it first. */
+    private function wish(?Reason $reason = null)
+    {
+        try {
+            Asks::cancel($this->service, $this->type, $this->reason);
+        } catch (Refused $e) {
+            $this->addError('type', __('bxservices::t.'.$e->getMessage()));
+
+            return;
+        }
+        $reason && Stay::note($this->service, $reason, 'left', $this->said);
+        $this->notify(__('bxservices::t.wish_cancel'), 'success', true);
+
+        return $this->redirect(route('services.show', $this->service), true);
     }
 
     public function accept()
@@ -64,6 +91,6 @@ class Leave extends Cancel
     {
         $reason = $this->chosen();
 
-        return view('bxservices::leave', ['reasons' => Reason::where('is_on', true)->orderBy('sort')->orderBy('id')->get(), 'picked' => $reason, 'offer' => $this->service->user_id === auth()->id() ? Stay::offer($this->service, $reason) : null]);
+        return view('bxservices::leave', ['wish' => Ask::of($this->service, 'cancel'), 'asks' => Set::$is['leaving'], 'approve' => Set::$is['approve'], 'approveDays' => Set::$is['approve_days'], 'reasons' => Reason::where('is_on', true)->orderBy('sort')->orderBy('id')->get(), 'picked' => $reason, 'offer' => $this->service->user_id === auth()->id() ? Stay::offer($this->service, $reason) : null]);
     }
 }
